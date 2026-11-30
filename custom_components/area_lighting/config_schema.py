@@ -135,6 +135,9 @@ LIGHT_SCHEMA = vol.Schema(
 )
 
 
+CIRCADIAN_SCENE_BOUND_KEYS = ("min_brightness", "max_brightness")
+
+
 def _fill_circadian_state(value: dict) -> dict:
     # A stanza without a state reads as off to scene.turn_on.
     if value.get("circadian"):
@@ -162,6 +165,12 @@ SCENE_ENTITY_STATE_SCHEMA = vol.All(
             vol.Optional("color_temp"): vol.All(vol.Coerce(int), vol.Range(min=1)),
             vol.Optional("animate"): cv.boolean,
             vol.Optional("circadian"): vol.All(cv.boolean, vol.In([True])),
+            # Bounds for a circadian: true light in this scene, in place of
+            # its group's.
+            **{
+                vol.Optional(key): vol.All(int, vol.Range(min=1, max=100))
+                for key in CIRCADIAN_SCENE_BOUND_KEYS
+            },
         }
     ),
     _fill_circadian_state,
@@ -312,6 +321,12 @@ def _validate_scene_options(value: dict, area_id: str | None = None) -> dict:
             continue
         if "circadian" in target:
             _validate_circadian_stanza(target, f"{context}: entity '{entity_id}'")
+        else:
+            bounds = [key for key in CIRCADIAN_SCENE_BOUND_KEYS if key in target]
+            if bounds:
+                raise vol.Invalid(
+                    f"{context}: entity '{entity_id}': {', '.join(bounds)} requires circadian: true"
+                )
         if "animate" not in target:
             continue
         if not animations:
@@ -1046,4 +1061,15 @@ def validate_scene_circadian_lights(config: AreaLightingConfig) -> None:
                 if entity_id in routed:
                     raise vol.Invalid(
                         f"{context}: circadian: true cannot name a light in circadian_kelvin_routes"
+                    )
+                group = area.circadian_group_for_light(light)
+                if group is None:
+                    # validate_circadian_groups reports an undeclared group.
+                    continue
+                min_brightness = target.get("min_brightness", group.min_brightness)
+                max_brightness = target.get("max_brightness", group.max_brightness)
+                if min_brightness > max_brightness:
+                    raise vol.Invalid(
+                        f"{context}: min_brightness ({min_brightness}) must not be above "
+                        f"max_brightness ({max_brightness})"
                     )

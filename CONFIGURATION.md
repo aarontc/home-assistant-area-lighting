@@ -335,6 +335,17 @@ scenes:
       light.kitchen_cabinet_sink_up: {state: "on", brightness: 255, hs_color: [128, 100]}
 ```
 
+A circadian stanza may set `min_brightness` and `max_brightness`, 1 to 100,
+in place of its group's while the scene is active. Either may be set alone,
+and the other comes from the group. The minimum brightness reduction lowers
+the scene's `min_brightness` as it would the group's, and the group's sleep
+options still win. The `circadian` scene keeps the group's bounds. To run
+the overheads 15% dimmer in Christmas than their group's 45 to 60:
+
+```yaml
+      light.kitchen_overhead_down: {circadian: true, min_brightness: 38, max_brightness: 51}
+```
+
 Validation rejects:
 
 - `circadian: false`. It is the default, so delete the key.
@@ -345,6 +356,9 @@ Validation rejects:
   without `circadian_group` and `circadian_type`, and a light listed in
   `circadian_kelvin_routes`, directly or through a cluster.
 - A light whose cluster has its own stanza in the same scene.
+- `min_brightness` or `max_brightness` on a stanza without `circadian: true`,
+  and a `min_brightness` above the `max_brightness` the light ends up with,
+  counting the group's value for a bound the stanza does not set.
 
 Errors name the area, the scene and the entity. A reload that fails these
 checks raises and keeps the running configuration.

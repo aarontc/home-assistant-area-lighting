@@ -9,6 +9,11 @@ readable companion that highlights user-facing changes.
 
 ### Added
 
+- **Per-scene circadian bounds.** A scene's `circadian: true` stanza may set
+  `min_brightness` and `max_brightness`, which replace the light's group
+  bounds while that scene is active. The minimum brightness reduction still
+  applies, and the group's sleep options still win.
+
 - **Light sync.** An area's `light_sync_entity_ids` lists entities that are
   on while something else drives its lights, such as the Hue entertainment
   area a Sync Box streams to. While any is on, changes to the area's lights

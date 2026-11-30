@@ -169,3 +169,35 @@ def test_circadian_member_of_a_cluster_with_its_own_stanza_is_rejected():
     area["scenes"][0]["entities"]["light.kitchen_zone"] = {"state": "off"}
     with pytest.raises(vol.Invalid, match=rf"entity '{LIGHT}'.*light.kitchen_zone"):
         _validate(area)
+
+
+def test_circadian_accepts_scene_bounds():
+    _validate(_area({"circadian": True, "min_brightness": 20, "max_brightness": 60}))
+
+
+def test_one_scene_bound_is_checked_against_the_groups_other_bound():
+    area = _area({"circadian": True, "max_brightness": 10})
+    area["circadian_groups"] = [{"name": "Main", "min_brightness": 30, "max_brightness": 80}]
+    with pytest.raises(
+        vol.Invalid,
+        match=rf"scene 'christmas': entity '{LIGHT}': min_brightness \(30\) must not be above "
+        r"max_brightness \(10\)",
+    ):
+        _validate(area)
+
+
+def test_scene_bounds_out_of_order_are_rejected():
+    with pytest.raises(vol.Invalid, match=r"min_brightness \(70\) must not be above"):
+        _validate(_area({"circadian": True, "min_brightness": 70, "max_brightness": 60}))
+
+
+@pytest.mark.parametrize("value", [0, 101])
+def test_scene_bounds_out_of_range_are_rejected(value):
+    with pytest.raises(vol.Invalid):
+        SCENE_SCHEMA(_scene({"circadian": True, "max_brightness": value}))
+
+
+@pytest.mark.parametrize("key", ["min_brightness", "max_brightness"])
+def test_scene_bounds_without_circadian_are_rejected(key):
+    with pytest.raises(vol.Invalid, match=rf"entity '{LIGHT}': {key} requires circadian: true"):
+        AREA_SCHEMA(_area({"state": "on", "brightness": 100, key: 50}))

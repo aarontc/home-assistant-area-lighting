@@ -1173,7 +1173,9 @@ configured `transition`, and lights that are off stay off.
 **Inside other scenes.** A scene stanza of `circadian: true` keeps that light
 on the curve while the area is in the scene, and the scene's other lights
 keep their static targets. Such a light gets the same values and updates as
-in `circadian`, and leaves them on the same events. Kelvin routes do not
+in `circadian`, and leaves them on the same events. The stanza may set
+`min_brightness` and `max_brightness` for that scene in place of the group's.
+Kelvin routes do not
 apply inside such a scene, and the light never animates. `snapshot_scene`
 refuses a scene with circadian lights. The diagnostics sensor lists the
 lights on the curve in `per_area.<area>.circadian_lights`. Rules and

@@ -6,7 +6,7 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any, NamedTuple
 
@@ -1267,10 +1267,18 @@ class AreaLightingController:
         return clock.values() if clock is not None else None
 
     def _circadian_payload(
-        self, light: LightConfig, values: CircadianValues
+        self,
+        light: LightConfig,
+        values: CircadianValues,
+        scene_target: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """light.turn_on data for one grouped light, or None when the light
-        has no group or no circadian_type."""
+        has no group or no circadian_type.
+
+        A visual scene's circadian stanza, passed as `scene_target`, may set
+        min_brightness and max_brightness in place of the group's. The
+        group's sleep override still wins.
+        """
         group = self.area.circadian_group_for_light(light)
         if group is None or light.circadian_type is None:
             return None
@@ -1282,10 +1290,13 @@ class AreaLightingController:
             kelvin = values.kelvin
             toggles = self.hass.data.get(DOMAIN, {}).get("global")
             reduction = toggles.circadian_min_brightness_reduction if toggles else 0.0
+            bounds = scene_target or {}
             brightness_pct = circadian.brightness_pct(
                 values.percent,
-                circadian.reduced_min_brightness(group.min_brightness, reduction),
-                group.max_brightness,
+                circadian.reduced_min_brightness(
+                    bounds.get("min_brightness", group.min_brightness), reduction
+                ),
+                bounds.get("max_brightness", group.max_brightness),
             )
         return {
             "entity_id": light.id,
@@ -1540,7 +1551,7 @@ class AreaLightingController:
         for entity_id, target in targets.items():
             if not target.get("circadian"):
                 continue
-            payload = self._circadian_payload(lights[entity_id], values)
+            payload = self._circadian_payload(lights[entity_id], values, target)
             if payload is not None:
                 del payload["entity_id"]
                 target.update(payload)
@@ -2275,9 +2286,18 @@ class AreaLightingController:
         state = self.hass.states.get(light.id)
         if state is None or state.state != STATE_ON or not self._circadian_adjustable(light):
             return
-        payload = self._circadian_payload(light, values)
+        payload = self._circadian_payload(light, values, self._scene_circadian_stanza(light.id))
         if payload is not None:
             await self._send_circadian(payload, transition, generation)
+
+    def _scene_circadian_stanza(self, entity_id: str) -> Mapping[str, Any] | None:
+        """The active visual scene's configured stanza for this light, which
+        may carry brightness bounds. Read from the configuration, as
+        _circadian_scene_light_ids is, so it is right after a reload."""
+        if not self._state.is_scene:
+            return None
+        scene = self._get_scene_config(self._state.scene_slug)
+        return (scene.entities or {}).get(entity_id) if scene is not None else None
 
     def _circadian_adjustable(self, light: LightConfig) -> bool:
         """Whether the adjuster may send this light circadian values.

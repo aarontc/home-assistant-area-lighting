@@ -823,3 +823,124 @@ async def test_a_stored_cluster_target_keeps_its_members_animation_exclusion(
         "animate": False,
     }
     assert entities[OVERHEAD_1].get("circadian")
+
+
+# ── Per-scene brightness bounds ────────────────────────────────────────
+
+
+def _bounded_config() -> dict:
+    """The christmas scene gives OVERHEAD_1 20 to 60 in place of Main's 40 to 100."""
+    cfg = _config()
+    scene = next(s for s in cfg[DOMAIN]["areas"][0]["scenes"] if s["id"] == "christmas")
+    scene["entities"][OVERHEAD_1] = {"circadian": True, "min_brightness": 20, "max_brightness": 60}
+    return cfg
+
+
+@pytest.mark.integration
+async def test_scene_bounds_replace_the_group_bounds_at_activation(
+    hass: HomeAssistant, helper_entities, service_calls, pin_circadian
+) -> None:
+    await pin_circadian(50, 4000, tick=False)
+    ctrl = await _setup(hass, _bounded_config())
+    service_calls.clear()
+
+    await _christmas(hass, ctrl)
+
+    calls = _calls(service_calls)
+    assert calls[OVERHEAD_1] == {"brightness": 153, "color_temp_kelvin": 4000, "transition": 0.5}
+    assert calls[OVERHEAD_2] == _payloads(4000, 0.5)[OVERHEAD_2]
+
+
+@pytest.mark.integration
+async def test_a_tick_follows_the_curve_between_the_scene_bounds(
+    hass: HomeAssistant, helper_entities, service_calls, pin_circadian
+) -> None:
+    await pin_circadian(50, 4000, tick=False)
+    ctrl = await _setup(hass, _bounded_config())
+    await _christmas(hass, ctrl)
+    await _all_on(hass, ctrl)
+    service_calls.clear()
+
+    await pin_circadian(-50, 2500)
+
+    # Halfway from 20 to 60 is 40%, and halfway from Main's 40 to 100 is 70%.
+    calls = _calls(service_calls)
+    assert calls[OVERHEAD_1]["brightness"] == 102
+    assert calls[OVERHEAD_2]["brightness"] == 178
+
+
+@pytest.mark.integration
+async def test_the_min_brightness_reduction_lowers_the_scene_minimum(
+    hass: HomeAssistant, helper_entities, service_calls, pin_circadian
+) -> None:
+    await pin_circadian(-100, 2700, tick=False)
+    ctrl = await _setup(hass, _bounded_config())
+    await _christmas(hass, ctrl)
+    await _all_on(hass, ctrl)
+    service_calls.clear()
+
+    await hass.data[DOMAIN]["global"].async_set_circadian_min_brightness_reduction(25)
+    await hass.async_block_till_done()
+
+    # 25% off the scene's 20 is 15%.
+    assert _calls(service_calls)[OVERHEAD_1]["brightness"] == 38
+
+
+@pytest.mark.integration
+async def test_the_group_sleep_override_wins_over_scene_bounds(
+    hass: HomeAssistant, helper_entities, service_calls, pin_circadian
+) -> None:
+    await pin_circadian(50, 4000, tick=False)
+    ctrl = await _setup(hass, _bounded_config())
+    await _christmas(hass, ctrl)
+    await _all_on(hass, ctrl)
+    service_calls.clear()
+
+    hass.states.async_set(SLEEP, "on")
+    await hass.async_block_till_done()
+
+    assert _calls(service_calls)[OVERHEAD_1] == {
+        "brightness": 13,
+        "color_temp_kelvin": 2000,
+        "transition": 0.5,
+    }
+
+
+@pytest.mark.integration
+async def test_the_circadian_scene_keeps_the_group_bounds(
+    hass: HomeAssistant, helper_entities, service_calls, pin_circadian
+) -> None:
+    await pin_circadian(50, 4000, tick=False)
+    ctrl = await _setup(hass, _bounded_config())
+    await _christmas(hass, ctrl)
+    await ctrl.lighting_circadian()
+    await hass.async_block_till_done()
+    await _all_on(hass, ctrl)
+    service_calls.clear()
+
+    await pin_circadian(60, 4500)
+
+    assert _calls(service_calls)[OVERHEAD_1]["brightness"] == 255
+
+
+@pytest.mark.integration
+async def test_a_reload_changes_the_scene_bounds_at_the_next_tick(
+    hass: HomeAssistant, helper_entities, service_calls, pin_circadian
+) -> None:
+    await pin_circadian(50, 4000, tick=False)
+    ctrl = await _setup(hass, _bounded_config())
+    await _christmas(hass, ctrl)
+    cfg = _bounded_config()
+    scene = next(s for s in cfg[DOMAIN]["areas"][0]["scenes"] if s["id"] == "christmas")
+    scene["entities"][OVERHEAD_1]["max_brightness"] = 80
+    await _reload(hass, cfg)
+    ctrl = hass.data[DOMAIN]["controllers"]["kitchen"]
+    # An alert restores the targets saved before it, which a reload during
+    # the alert did not rebuild.
+    ctrl._active_scene_targets[OVERHEAD_1]["max_brightness"] = 60
+    await _all_on(hass, ctrl)
+    service_calls.clear()
+
+    await pin_circadian(60, 4500)
+
+    assert _calls(service_calls)[OVERHEAD_1]["brightness"] == 204
