@@ -511,6 +511,9 @@ Occupancy protection:
    not start, and any running timer is cancelled without turning off
    the lights. Turning the switch back on re-arms the timer if the area
    is occupied and all occupancy sensors are clear.
+7. A scene with `occupancy_timeout: false` is exempt too. Entering it
+   cancels a running timer, and the timer does not start while the area
+   stays in it. Leaving it for another lit scene arms the timer as usual.
 
 #### Motion activation
 

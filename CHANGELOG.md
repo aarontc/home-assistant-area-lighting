@@ -9,6 +9,14 @@ readable companion that highlights user-facing changes.
 
 ### Added
 
+- **Scenes that keep the occupancy timer off.** A scene with
+  `occupancy_timeout: false` stays on in an empty room until something
+  turns it off. Entering it cancels a running occupancy timer, and while
+  the area stays in it no occupancy sensor, switch or restored deadline
+  starts the timer or turns the area off. Leaving it for another lit scene
+  arms the timer as before. The scene is not ambient-like, so motion,
+  ambience and holidays treat it as any other lit scene.
+
 - **Per-scene circadian bounds.** A scene's `circadian: true` stanza may set
   `min_brightness` and `max_brightness`, which replace the light's group
   bounds while that scene is active. The minimum brightness reduction still

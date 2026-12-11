@@ -307,6 +307,7 @@ scenes:
 | `cycle`         | list of scene slugs       | no       | —       | Defines a favorite-button cycle sequence. Parsed but not yet wired to the on-button cycler (tracked in `TODO.md`). |
 | `entities`      | free-form dict            | no       | —       | Per-light target state (`brightness`, `rgb_color`, `color_temp_kelvin`, …). Same shape HA uses for its own scene entities. A light's stanza may instead be `circadian: true`; see [circadian lights in a scene](#circadian-lights-in-a-scene). |
 | `animations`    | list of animation names   | no       | `[]`    | Names from the top-level `animations` map. Requires an `entities` map. Duplicate and unknown names fail validation. |
+| `occupancy_timeout` | boolean               | no       | `true`  | `false` stops the occupancy timer while the area is in this scene, so the scene stays on in an empty room until something turns it off. Entering the scene cancels a running timer. The scene is not ambient-like, so nothing else about it changes. |
 
 An entity stanza may set `animate: false` only when its scene lists
 animations. This leaves that light at its static scene target. See
@@ -598,7 +599,8 @@ in the area" timer. No conditions list — occupancy is simpler.
 | `occupancy_light_timer_durations.night_off` | HA duration string | no       | 1800 s  | Uses the same default. |
 
 The `switch.{area_id}_occupancy_timeout_enabled` entity created by the
-integration gates whether this timer starts at all.
+integration gates whether this timer starts at all. A scene with
+`occupancy_timeout: false` stops it while the area is in that scene.
 
 ### `light_sync_entity_ids`
 

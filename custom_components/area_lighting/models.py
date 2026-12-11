@@ -69,6 +69,7 @@ class SceneConfig:
     entities: dict[str, dict] | None = None  # Inline light state data
     icon: str | None = None
     animations: list[str] = field(default_factory=list)
+    occupancy_timeout: bool = True
 
     @property
     def entity_id(self) -> str:

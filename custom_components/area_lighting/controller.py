@@ -643,6 +643,7 @@ class AreaLightingController:
         the next tick.
         """
         self._manual_takeover()
+        was_held = self._scene_holds_occupancy
         # The previous scene's targets and pending self-check no longer apply.
         if self._heal_selfcheck_handle is not None:
             self._heal_selfcheck_handle.cancel()
@@ -668,6 +669,7 @@ class AreaLightingController:
                 self._start_animation()
                 if self._circadian_scene_light_ids():
                     self._start_circadian()
+        self._sync_occupancy_hold(was_held)
         self._notify_state_change()
 
     def current_on_scene_slug(self) -> str | None:
@@ -692,6 +694,30 @@ class AreaLightingController:
         """Whether the area shows a scene playing the ambient role: ambient,
         a holiday's ambient scene, or a holiday with no ambient scene."""
         return self._state.scene_slug in self.area.ambient_like_slugs
+
+    @property
+    def _scene_holds_occupancy(self) -> bool:
+        """Whether the current scene sets occupancy_timeout: false."""
+        scene = self._get_scene_config(self._state.scene_slug)
+        return scene is not None and not scene.occupancy_timeout
+
+    @property
+    def _occupancy_timeout_applies(self) -> bool:
+        """Whether the occupancy timer may run: the area is lit, not
+        ambient-like, and not in a scene with occupancy_timeout: false."""
+        return not (self._state.is_off or self.is_ambient_like or self._scene_holds_occupancy)
+
+    def _sync_occupancy_hold(self, was_held: bool) -> None:
+        """Stop the occupancy timer on entering a scene with
+        occupancy_timeout: false, and apply the usual rules on leaving one.
+
+        For scene.turn_on and the select, which otherwise leave the timer
+        as it was.
+        """
+        if self._scene_holds_occupancy:
+            self._occupancy_timer.cancel()
+        elif was_held:
+            self._enforce_occupancy_timer()
 
     def _resolve_leader_on_slug(self) -> str | None:
         """Return the scene slug the follower should mirror, or None.
@@ -3049,6 +3075,7 @@ class AreaLightingController:
         # A new claim, so an in-flight activation that yields to newer ones
         # (demand response, linked motion) does not commit over this.
         self._activation_seq += 1
+        was_held = self._scene_holds_occupancy
         # External activation defaults to USER source
         if scene_slug == "circadian":
             self._active_scene_targets = {}
@@ -3077,6 +3104,7 @@ class AreaLightingController:
             self._stamp_circadian_targets()
             if self._circadian_scene_light_ids():
                 self._start_circadian()
+        self._sync_occupancy_hold(was_held)
         self._notify_state_change()
         await self._sync_kelvin_router()
 
@@ -3625,12 +3653,13 @@ class AreaLightingController:
     def _enforce_occupancy_timer(self) -> None:
         """Enforce occupancy timer invariant.
 
-        The timer runs whenever the area is active (not off/ambient) and
-        no occupancy sensor is currently on. Only starts the timer if
-        it's not already running — scene-to-scene transitions don't
-        reset the countdown. Called after every scene transition.
+        The timer runs whenever the area is active (not off/ambient, and
+        not in a scene with occupancy_timeout: false) and no occupancy
+        sensor is currently on. Only starts the timer if it's not already
+        running — scene-to-scene transitions don't reset the countdown.
+        Called after every scene transition.
         """
-        if self._state.is_off or self.is_ambient_like:
+        if not self._occupancy_timeout_applies:
             self._occupancy_timer.cancel()
             return
         if not self.area.occupancy_light_sensor_ids:
@@ -3677,7 +3706,7 @@ class AreaLightingController:
             self.area.id,
             self._state.scene_slug,
         )
-        if self._state.is_off or self.is_ambient_like:
+        if not self._occupancy_timeout_applies:
             return
         # Restart timer with full duration (sensor cleared, countdown resets)
         self._start_occupancy_timer()
@@ -3872,7 +3901,7 @@ class AreaLightingController:
 
     async def _on_occupancy_timer(self) -> None:
         _LOGGER.debug("Area %s: occupancy timer expired", self.area.id)
-        if self._state.is_off or self.is_ambient_like:
+        if not self._occupancy_timeout_applies:
             return
         toggles = self.hass.data.get(DOMAIN, {}).get("global")
         if toggles is not None and not toggles.occupancy_timeout_enabled:

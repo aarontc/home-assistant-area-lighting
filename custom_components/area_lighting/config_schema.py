@@ -313,6 +313,8 @@ def _validate_scene_options(value: dict, area_id: str | None = None) -> dict:
             raise vol.Invalid(f"{context}: animations must not repeat a name")
         if not isinstance(value.get("entities"), dict):
             raise vol.Invalid(f"{context}: animations requires an entities map")
+    if "occupancy_timeout" in value and not isinstance(value["occupancy_timeout"], bool):
+        raise vol.Invalid(f"{context}: occupancy_timeout must be true or false")
     entities = value.get("entities", {})
     if not isinstance(entities, dict):
         return value
@@ -350,6 +352,7 @@ SCENE_SCHEMA = vol.All(
             vol.Optional("entities"): {cv.entity_id: SCENE_ENTITY_STATE_SCHEMA},
             vol.Optional("icon"): cv.icon,
             vol.Optional("animations"): [_validate_animation_name],
+            vol.Optional("occupancy_timeout"): bool,
         }
     ),
 )
@@ -665,6 +668,7 @@ def parse_config(raw: dict) -> AreaLightingConfig:
                 entities=s.get("entities"),
                 icon=s.get("icon"),
                 animations=s.get("animations", []),
+                occupancy_timeout=s.get("occupancy_timeout", True),
             )
             for s in area_raw.get("scenes", [])
         ]
