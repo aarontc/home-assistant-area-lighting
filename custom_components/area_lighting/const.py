@@ -108,6 +108,10 @@ BRIGHTNESS_STEP_LOCK_TIMEOUT_SECONDS = 10
 
 # Manual detection grace period (seconds after scene change)
 MANUAL_DETECTION_GRACE_SECONDS = 4
+# How long a light that came back from unavailable as off has to report on
+# before the area counts as dark. A switch_as_x light reads off until its
+# switch first reports.
+RECOVERED_OFF_RECHECK_SECONDS = 300
 # Manual detection brightness change threshold
 MANUAL_DETECTION_BRIGHTNESS_THRESHOLD = 5
 

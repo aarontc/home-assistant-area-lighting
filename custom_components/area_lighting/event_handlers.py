@@ -7,6 +7,7 @@ and routing events to the appropriate AreaLightingController.
 from __future__ import annotations
 
 import logging
+import time
 from itertools import pairwise
 from typing import Any
 
@@ -35,6 +36,7 @@ from .const import (
     DOMAIN,
     HOLIDAY_MODE_ENTITY,
     MANUAL_DETECTION_GRACE_SECONDS,
+    RECOVERED_OFF_RECHECK_SECONDS,
     SCENE_HEAL_WINDOW_SECONDS,
 )
 from .controller import AreaLightingController
@@ -462,6 +464,14 @@ def _make_lights_off_handler(hass: HomeAssistant, ctrl: AreaLightingController):
         # Any light turning off → check if all lights are now off.
         if not ctrl.all_lights_off():
             return
+        # A light that was not on before was not turned off just now. One back
+        # from unavailable may read off only until its device reports.
+        old_state = event.data.get("old_state")
+        if old_state is None or old_state.state != STATE_ON:
+            recovered = old_state is None or old_state.state != STATE_OFF
+            if recovered or not ctrl.lights_off_recheck_pending:
+                ctrl.recheck_lights_off_at(time.monotonic() + RECOVERED_OFF_RECHECK_SECONDS)
+            return
         # Lights the scene just turned on may not have reported on yet.
         if (settle_at := ctrl.lights_settling_until()) is not None:
             ctrl.recheck_lights_off_at(settle_at)
@@ -517,6 +527,10 @@ def _make_manual_detection_handler(hass: HomeAssistant, ctrl: AreaLightingContro
 
         if ctrl.current_scene == "manual":
             _skip("already manual", entity_id)
+            return
+
+        if not ctrl.reconciled:
+            _skip("starting up", entity_id)
             return
 
         if ctrl.light_sync_active or ctrl.light_streaming(entity_id):

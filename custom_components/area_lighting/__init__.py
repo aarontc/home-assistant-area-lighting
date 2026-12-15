@@ -233,11 +233,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except Exception:
             _LOGGER.exception("Failed to restore timer deadlines")
         # Reconcile persisted state vs actual light state
-        try:
-            for ctrl in hass.data[DOMAIN]["controllers"].values():
+        for ctrl in hass.data[DOMAIN]["controllers"].values():
+            try:
                 ctrl.reconcile_startup_state()
-        except Exception:
-            _LOGGER.exception("Failed to reconcile startup state")
+            except Exception:
+                _LOGGER.exception("Area %s: failed to reconcile startup state", ctrl.area.id)
         for ctrl in hass.data[DOMAIN]["controllers"].values():
             try:
                 await ctrl.async_resume_circadian()
@@ -357,7 +357,8 @@ async def _async_reload(hass: HomeAssistant) -> None:
         except Exception:
             _LOGGER.exception("Area %s: failed to resume after reload", ctrl.area.id)
     if started:
-        for ctrl in added:
+        # Includes an area whose earlier reload failed before this point.
+        for ctrl in [c for c in data["controllers"].values() if not c.reconciled]:
             try:
                 await ctrl.restore_timers()
                 ctrl.reconcile_startup_state()

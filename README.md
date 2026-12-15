@@ -759,6 +759,11 @@ another can report the old lights off before the new ones report on, and the
 area is not really dark then. If every light still reads off at that point,
 the area turns off.
 
+Only a light going from on to off turns the area off at once. When the report
+that leaves every light off comes from a light that was not on before, such as
+one back from `unavailable`, the area checks again 5 minutes later. A
+`switch_as_x` light reads off after a restart until its switch first reports.
+
 Current code notes:
 
 1. Transitioning to `off` and clearing dimmed context is implemented
@@ -960,6 +965,9 @@ Current code notes:
    the area transitions to MANUAL so tracked state matches reality
 4. On startup, an area whose persisted scene the config no longer has
    transitions to MANUAL and its lights are left as they are
+5. Manual detection starts once Home Assistant has started and the area has
+   rebuilt its scene's targets. A light changed by hand before then does not
+   latch `manual`
 5. Replaying or reconciling events that occurred while Home Assistant was offline is still pending
 
 ## Reload

@@ -73,6 +73,17 @@ readable companion that highlights user-facing changes.
 
 ### Fixed
 
+- **Restarts no longer latch `manual`.** Lights that report while Home
+  Assistant starts had no scene targets to match until startup finished, so
+  a light that came on more than 4 seconds after the integration loaded
+  latched its area `manual`. Manual detection now waits for those targets.
+
+- **A light that reads off until its device reports no longer turns its area
+  off.** After a restart a `switch_as_x` light reads off until its switch
+  reports. If it was the area's only lit light, the area lost its scene. An
+  area whose lights all read off after such a report is now checked again 5
+  minutes later.
+
 - **Out-of-gamut colors no longer latch `manual`.** A Hue bulb asked for
   hs `[120, 100]` green shows its gamut's green corner, xy (0.17, 0.70),
   0.047 from the target and past the 0.025 tolerance. The bulb's next

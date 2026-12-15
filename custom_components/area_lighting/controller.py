@@ -55,6 +55,7 @@ from .const import (
     HOLIDAY_MODE_NONE,
     HOLIDAY_SCENES,
     MANUAL_DETECTION_GRACE_SECONDS,
+    RECOVERED_OFF_RECHECK_SECONDS,
     SCENE_CIRCADIAN,
     SCENE_DRIFT_ISSUE_ID,
     SCENE_HEAL_ATTEMPT_WINDOW_SECONDS,
@@ -250,6 +251,10 @@ class AreaLightingController:
         # controller construction (including post-restart) are protected
         # from spurious manual detection (D15).
         self._state.last_scene_change_monotonic = time.monotonic()
+
+        # Until reconcile_startup_state() rebuilds the scene targets, a light
+        # report has nothing to be compared with.
+        self.reconciled = False
 
         # Deadlines to be restored by restore_timers() after HA startup (D4).
         self._pending_timer_restore: dict[str, str | None] = {}
@@ -476,6 +481,7 @@ class AreaLightingController:
         longer has switches the area to manual. No lights are driven here:
         physical state is preserved.
         """
+        self.reconciled = True
         if not self._state_was_persisted:
             return
         if self._leave_removed_scene():
@@ -3133,6 +3139,14 @@ class AreaLightingController:
         latest = max(deadlines, default=None)
         return latest if latest is not None and latest > now else None
 
+    @property
+    def lights_off_recheck_pending(self) -> bool:
+        """Whether a recheck is scheduled that no activation has superseded."""
+        return (
+            self._lights_off_recheck_handle is not None
+            and self._lights_off_recheck_seq == self._activation_seq
+        )
+
     def recheck_lights_off_at(self, deadline: float) -> None:
         """Check again at the deadline whether the area is really dark."""
         if self._lights_off_recheck_handle is not None:
@@ -3145,11 +3159,15 @@ class AreaLightingController:
 
     def _run_lights_off_recheck(self) -> None:
         self._lights_off_recheck_handle = None
-        if self._closed or self._alert_active or self._state.is_off or self.light_sync_active:
+        if self._closed or self._state.is_off or self.light_sync_active:
             return
         # An activation since then owns the area. Its own off reports
         # schedule a recheck if it needs one.
         if self._activation_seq != self._lights_off_recheck_seq:
+            return
+        # The alert puts the lights back as it found them, off ones included.
+        if self._alert_active:
+            self.recheck_lights_off_at(time.monotonic() + RECOVERED_OFF_RECHECK_SECONDS)
             return
         if (settle_at := self.lights_settling_until()) is not None:
             self.recheck_lights_off_at(settle_at)
