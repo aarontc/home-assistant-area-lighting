@@ -12,7 +12,9 @@ from enum import Enum, auto
 from .const import (
     AMBIENCE_SCENES,
     HOLIDAY_AMBIENT_SCENES,
+    HOLIDAY_MOODY_SCENES,
     HOLIDAY_SCENES,
+    MOODY_AMBIENT_SOURCES,
     holiday_ambient_scene,
 )
 
@@ -23,9 +25,17 @@ class ActionType(Enum):
     ACTIVATE_SCENE = auto()
     ACTIVATE_HOLIDAY_SCENE = auto()
     ACTIVATE_HOLIDAY_AMBIENT_SCENE = auto()
+    # A named scene ambience owns, such as christmas_moody.
+    ACTIVATE_AMBIENCE_SCENE = auto()
     SET_SUN_POSITION = auto()
     SET_SUN_POSITION_INVERTED = auto()
     NOOP = auto()
+
+
+# Actions whose scene ambience owns, whatever triggered the off.
+AMBIENCE_ACTIONS = frozenset(
+    {ActionType.ACTIVATE_HOLIDAY_AMBIENT_SCENE, ActionType.ACTIVATE_AMBIENCE_SCENE}
+)
 
 
 @dataclass
@@ -50,6 +60,10 @@ class SceneAction:
     @classmethod
     def activate_holiday_ambient(cls) -> SceneAction:
         return cls(action=ActionType.ACTIVATE_HOLIDAY_AMBIENT_SCENE)
+
+    @classmethod
+    def activate_ambience(cls, scene_slug: str) -> SceneAction:
+        return cls(action=ActionType.ACTIVATE_AMBIENCE_SCENE, scene_slug=scene_slug)
 
     @classmethod
     def sun_position(cls) -> SceneAction:
@@ -106,6 +120,7 @@ def determine_on_action(
     motion_override_ambient: bool,
     holiday_mode: str,
     night_mode: bool,
+    current_source: str = "user",
 ) -> SceneAction:
     """Determine what scene to activate when 'on' is pressed/triggered.
 
@@ -117,11 +132,19 @@ def determine_on_action(
         motion_override_ambient: Whether motion can override ambient scenes.
         holiday_mode: Current holiday mode ('none', 'christmas', 'halloween').
         night_mode: Whether night mode is enabled for the area.
+        current_source: The activation source of the current scene. A
+            moody scene counts as ambient only when ambience or a holiday
+            change lit it.
     """
     # 1. Motion-triggered + lights already on → no-op
-    #    Exception: motion_override_ambient when in ambient or a holiday's
-    #    ambient scene, which steps up to the holiday
-    in_ambient = current_scene == "ambient" or current_scene in HOLIDAY_AMBIENT_SCENES
+    #    Exception: motion_override_ambient when in ambient, a holiday's
+    #    ambient scene or an ambience-owned moody scene, which steps up to
+    #    the holiday
+    in_ambient = (
+        current_scene == "ambient"
+        or current_scene in HOLIDAY_AMBIENT_SCENES
+        or (current_scene in HOLIDAY_MOODY_SCENES and current_source in MOODY_AMBIENT_SOURCES)
+    )
     if (
         triggered_by_motion
         and current_scene != "off"
@@ -206,6 +229,7 @@ def determine_off_action(
     ambient_scene_mode: str,
     has_ambient_scene: bool,
     holiday_ambient_slug: str,
+    moody_target: str | None = None,
 ) -> SceneAction:
     """Determine what to do when 'off' is pressed.
 
@@ -229,6 +253,9 @@ def determine_off_action(
         holiday_ambient_slug: The scene playing the current holiday's
             ambient role in this area: ``<holiday>_ambient`` when the area
             defines it, otherwise the holiday itself.
+        moody_target: Set while input_select.ambient_scene is moody and a
+            holiday is on: the area's ``<holiday>_moody`` scene, or
+            ``off_internal`` when it has none. None otherwise.
     """
     ambience_active = ambient_zone_enabled and area_ambience_enabled
     ambient_fallback = "ambient" if has_ambient_scene else "off_internal"
@@ -236,6 +263,18 @@ def determine_off_action(
     # Already in an ambience-owned ambient/holiday state → off for real
     if current_scene in AMBIENCE_SCENES and source == "ambience":
         return SceneAction.activate("off_internal")
+
+    if ambience_active and moody_target is not None:
+        # A scene that already plays the ambient role turns off rather than
+        # trading places with the moody scene.
+        if (
+            current_scene == "ambient"
+            or current_scene in HOLIDAY_AMBIENT_SCENES
+            or current_scene in HOLIDAY_MOODY_SCENES
+            or moody_target == "off_internal"
+        ):
+            return SceneAction.activate("off_internal")
+        return SceneAction.activate_ambience(moody_target)
 
     if ambience_active:
         # A user-owned holiday scene falls back to literal ambient, so off
@@ -265,6 +304,7 @@ def determine_off_fade_action(
     ambient_scene_mode: str,
     has_ambient_scene: bool,
     holiday_ambient_slug: str,
+    moody_target: str | None = None,
 ) -> SceneAction:
     """Determine what to do when fading off (motion/occupancy timer expired).
 
@@ -279,6 +319,7 @@ def determine_off_fade_action(
         ambient_scene_mode,
         has_ambient_scene,
         holiday_ambient_slug,
+        moody_target,
     )
 
 

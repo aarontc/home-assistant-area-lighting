@@ -39,6 +39,9 @@ from .circadian_kelvin_router import (
     select_route,
 )
 from .const import (
+    AMBIENT_SCENE_ENTITY,
+    AMBIENT_SCENE_MODE_HOLIDAY,
+    AMBIENT_SCENE_MODE_MOODY,
     AMBIENT_ZONE_ENTITY_PREFIX,
     AMBIENT_ZONE_ENTITY_SUFFIX,
     BRIGHTNESS_STEP_DEFAULT,
@@ -53,6 +56,7 @@ from .const import (
     HOLIDAY_AMBIENT_SCENES,
     HOLIDAY_MODE_ENTITY,
     HOLIDAY_MODE_NONE,
+    HOLIDAY_MOODY_SCENES,
     HOLIDAY_SCENES,
     MANUAL_DETECTION_GRACE_SECONDS,
     RECOVERED_OFF_RECHECK_SECONDS,
@@ -74,6 +78,7 @@ from .models import (
     SceneConfig,
 )
 from .scene_machine import (
+    AMBIENCE_ACTIONS,
     ActionType,
     SceneAction,
     determine_favorite_action,
@@ -569,6 +574,7 @@ class AreaLightingController:
             "state": self._state.state.value,
             "scene_slug": self._state.scene_slug,
             "source": self._state.source.value,
+            "ambient_like": self.is_ambient_like,
             "dimmed": self._state.dimmed,
             "previous_scene": self._state.previous_scene,
             "motion_light_enabled": self._motion_light_enabled,
@@ -698,8 +704,9 @@ class AreaLightingController:
     @property
     def is_ambient_like(self) -> bool:
         """Whether the area shows a scene playing the ambient role: ambient,
-        a holiday's ambient scene, or a holiday with no ambient scene."""
-        return self._state.scene_slug in self.area.ambient_like_slugs
+        a holiday's ambient scene, a holiday with no ambient scene, or a
+        moody scene ambience or a holiday change lit."""
+        return self.area.is_ambient_like(self._state.scene_slug, self._state.source.value)
 
     @property
     def _scene_holds_occupancy(self) -> bool:
@@ -955,7 +962,38 @@ class AreaLightingController:
         return self._get_state(entity) == "on"
 
     def _get_ambient_scene_mode(self) -> str:
-        return self._get_state("input_select.ambient_scene")
+        return self._get_state(AMBIENT_SCENE_ENTITY)
+
+    def _moody_target(self) -> str | None:
+        """Where ambience goes while input_select.ambient_scene is moody.
+
+        The area's moody scene for the holiday, or off_internal when it has
+        none. None when the mode is not moody or no holiday is on, so the
+        usual ambient rules apply. Reads the holiday from the select itself:
+        an area without the holiday's scene still stays off rather than
+        falling back to ambient.
+        """
+        if self._get_ambient_scene_mode() != AMBIENT_SCENE_MODE_MOODY:
+            return None
+        holiday = self._get_state(HOLIDAY_MODE_ENTITY)
+        if holiday not in HOLIDAY_SCENES:
+            return None
+        return self.area.holiday_moody_slug(holiday) or SCENE_OFF_INTERNAL
+
+    def _ambience_target(self) -> str | None:
+        """The scene ambience lights in this area now, or None for none."""
+        moody = self._moody_target()
+        if moody is not None:
+            return None if moody == SCENE_OFF_INTERNAL else moody
+        holiday = self._get_holiday_mode()
+        if (
+            self._get_ambient_scene_mode() == AMBIENT_SCENE_MODE_HOLIDAY
+            and holiday != HOLIDAY_MODE_NONE
+        ):
+            return self.area.holiday_ambient_slug(holiday)
+        if self.area.has_ambient_scene:
+            return "ambient"
+        return None
 
     def _is_daylight_enabled(self) -> bool:
         return self._get_state(CIRCADIAN_DAYLIGHT_ENABLED_ENTITY) == "on"
@@ -1183,7 +1221,7 @@ class AreaLightingController:
         await self._sync_kelvin_router()
 
         if propagate_to_followers and source != ActivationSource.LEADER:
-            if scene_slug in self.area.ambient_like_slugs:
+            if self.area.is_ambient_like(scene_slug, source.value):
                 self._propagate_to_followers(scene_slug, LeaderReason.AMBIENT)
             else:
                 self._propagate_to_followers(
@@ -1876,6 +1914,9 @@ class AreaLightingController:
             await self._activate_holiday_scene(source, transition)
         elif action.action == ActionType.ACTIVATE_HOLIDAY_AMBIENT_SCENE:
             await self._activate_holiday_ambient_scene(source, transition)
+        elif action.action == ActionType.ACTIVATE_AMBIENCE_SCENE:
+            if action.scene_slug is not None:
+                await self._activate_scene(action.scene_slug, source, transition)
         elif action.action == ActionType.SET_SUN_POSITION:
             slug = resolve_sun_position(self._is_daylight_enabled())
             await self._activate_scene(slug, source, transition)
@@ -2724,6 +2765,7 @@ class AreaLightingController:
                 motion_override_ambient=self._motion_override_ambient,
                 holiday_mode=self._get_holiday_mode(),
                 night_mode=self._night_mode,
+                current_source=self._state.source.value,
             )
         _LOGGER.debug(
             "Area %s: on_decision action=%s target_scene=%s",
@@ -2773,6 +2815,7 @@ class AreaLightingController:
             ambient_scene_mode=self._get_ambient_scene_mode(),
             has_ambient_scene=self.area.has_ambient_scene,
             holiday_ambient_slug=self.area.holiday_ambient_slug(holiday),
+            moody_target=self._moody_target(),
         )
         _LOGGER.debug(
             "Area %s: off_decision action=%s target_scene=%s",
@@ -2782,7 +2825,7 @@ class AreaLightingController:
         )
         ambient_fallback = (
             action.action == ActionType.ACTIVATE_SCENE and action.scene_slug == "ambient"
-        ) or action.action == ActionType.ACTIVATE_HOLIDAY_AMBIENT_SCENE
+        ) or action.action in AMBIENCE_ACTIONS
         effective_source = ActivationSource.AMBIENCE if ambient_fallback else source
         await self._resolve_and_activate(
             action,
@@ -2816,6 +2859,7 @@ class AreaLightingController:
             ambient_scene_mode=self._get_ambient_scene_mode(),
             has_ambient_scene=self.area.has_ambient_scene,
             holiday_ambient_slug=self.area.holiday_ambient_slug(holiday),
+            moody_target=self._moody_target(),
         )
         _LOGGER.debug(
             "Area %s: off_fade_decision action=%s target_scene=%s",
@@ -2825,7 +2869,7 @@ class AreaLightingController:
         )
         ambient_fallback = (
             action.action == ActionType.ACTIVATE_SCENE and action.scene_slug == "ambient"
-        ) or action.action == ActionType.ACTIVATE_HOLIDAY_AMBIENT_SCENE
+        ) or action.action in AMBIENCE_ACTIONS
         effective_source = ActivationSource.AMBIENCE if ambient_fallback else source
         await self._resolve_and_activate(
             action,
@@ -3768,12 +3812,57 @@ class AreaLightingController:
         )
         if not self._state.is_off:
             return
-        holiday = self._get_holiday_mode()
-        ambient_mode = self._get_ambient_scene_mode()
-        if ambient_mode == "holiday" and holiday != HOLIDAY_MODE_NONE:
-            await self._activate_holiday_ambient_scene(ActivationSource.AMBIENCE)
-        elif self.area.has_ambient_scene:
-            await self._activate_scene("ambient", ActivationSource.AMBIENCE)
+        target = self._ambience_target()
+        if target is not None:
+            await self._activate_scene(target, ActivationSource.AMBIENCE)
+
+    async def handle_ambient_scene_changed(self) -> None:
+        """input_select.ambient_scene changed: move a scene ambience or a
+        holiday change lit to the new mode's scene, or off when the mode has
+        none here. Leaves alone an off area and a scene someone picked."""
+        _LOGGER.debug(
+            "Area %s: handle_ambient_scene_changed current_scene=%s source=%s",
+            self.area.id,
+            self._state.scene_slug,
+            self._state.source.value,
+        )
+        source = self._state.source
+        if self._state.was_ambient_activated:
+            target = self._ambience_target()
+        elif self._holiday_owned:
+            target = self._holiday_target(self._get_state(HOLIDAY_MODE_ENTITY))
+        else:
+            return
+        await self._move_automatic_scene(target, source)
+
+    async def _move_automatic_scene(self, target: str | None, source: ActivationSource) -> None:
+        """Move a scene ambience or a holiday change lit to *target*, or off
+        for None. Yields to anything that claims the area meanwhile."""
+        target = target or SCENE_OFF_INTERNAL
+        if target != self._state.scene_slug:
+            await self._activate_scene(target, source, yield_if_superseded=True)
+
+    @property
+    def _holiday_owned(self) -> bool:
+        """Whether a holiday change lit the area's holiday-role scene."""
+        slug = self._state.scene_slug
+        return (
+            slug in HOLIDAY_SCENES or slug in HOLIDAY_AMBIENT_SCENES or slug in HOLIDAY_MOODY_SCENES
+        ) and self._state.source == ActivationSource.HOLIDAY
+
+    def _holiday_target(self, raw_mode: str) -> str | None:
+        """The scene a change to holiday *raw_mode* lights here, or None.
+
+        In moody mode, the holiday's moody scene where the area has one and
+        nothing elsewhere. Otherwise the holiday's ambient scene.
+        """
+        if (
+            self._get_ambient_scene_mode() == AMBIENT_SCENE_MODE_MOODY
+            and raw_mode in HOLIDAY_SCENES
+        ):
+            return self.area.holiday_moody_slug(raw_mode)
+        mode = self._area_holiday(raw_mode)
+        return None if mode == HOLIDAY_MODE_NONE else self.area.holiday_ambient_slug(mode)
 
     async def handle_ambient_disabled(self) -> None:
         """Ambient mode disabled. Only turn off if it was activated by ambience."""
@@ -3795,22 +3884,21 @@ class AreaLightingController:
             self._state.scene_slug,
             self._state.source.value,
         )
-        mode = self._area_holiday(mode)
-        in_holiday = (
-            self._state.scene_slug in HOLIDAY_SCENES
-            or self._state.scene_slug in HOLIDAY_AMBIENT_SCENES
-        ) and self._state.source == ActivationSource.HOLIDAY
-        if mode != HOLIDAY_MODE_NONE:
-            # Activate the holiday's ambient scene if:
-            # - lights are off, OR
-            # - we're already in a (different) holiday scene that was
-            #   itself activated by the holiday handler (so we're tracking
-            #   the active holiday rather than reverting a manual choice)
-            target = self.area.holiday_ambient_slug(mode)
+        if self._state.was_ambient_activated and self._state.scene_slug in HOLIDAY_MOODY_SCENES:
+            # An ambience moody scene belongs to the holiday it shows.
+            await self._move_automatic_scene(self._ambience_target(), ActivationSource.AMBIENCE)
+            return
+        target = self._holiday_target(mode)
+        in_holiday = self._holiday_owned
+        if target is not None:
+            # Light the holiday's scene if the area is off, or if a holiday
+            # change lit the (different) scene it shows, so the area tracks
+            # the holiday rather than reverting a person's choice.
             if self._state.is_off or (in_holiday and self._state.scene_slug != target):
                 await self._activate_scene(target, ActivationSource.HOLIDAY)
         elif in_holiday:
-            # Holiday disabled - turn off only if it was holiday-activated
+            # Holiday disabled, or no scene for it here: turn off only what
+            # a holiday change lit.
             await self._activate_scene(SCENE_OFF_INTERNAL, ActivationSource.HOLIDAY)
 
     async def handle_leader_change(

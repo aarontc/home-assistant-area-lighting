@@ -383,6 +383,7 @@ Holiday nuance:
 2. If `off` is pressed while in a holiday scene that also plays the ambient role, the fallback is the literal `ambient` scene without holiday logic. An area with `christmas_ambient` treats `christmas` as a normal scene
 3. If the area is already in an ambient state, the next `off` turns the lights off
 4. If the fallback would be the literal `ambient` scene and the area has none, `off` turns the lights off
+5. With `input_select.ambient_scene` at `moody` and a holiday on, ambience lights `<holiday>_moody` where the area has one and nothing elsewhere ([`CONFIGURATION.md`](CONFIGURATION.md#moody-ambience))
 
 [`CONFIGURATION.md`](CONFIGURATION.md#holiday-scenes) lists the off rules in order.
 
@@ -1410,7 +1411,7 @@ holiday detection is disabled, etc.).
 | Entity | Type | Purpose | Required values |
 |---|---|---|---|
 | `input_select.holiday_mode` | input_select | Active holiday | `none`, `christmas`, `halloween` |
-| `input_select.ambient_scene` | input_select | Ambient flavor toggle | `ambient`, `holiday` |
+| `input_select.ambient_scene` | input_select | Ambient flavor toggle | `ambient`, `holiday`, `moody` |
 | `input_boolean.lighting_circadian_daylight_lights_enabled` | input_boolean | Sun-position proxy used by `circadian` cycling | on / off |
 
 ### Per ambient zone
@@ -1445,7 +1446,7 @@ input_select:
     icon: mdi:party-popper
   ambient_scene:
     name: Ambient Scene
-    options: [ambient, holiday]
+    options: [ambient, holiday, moody]
     initial: ambient
 
 input_boolean:

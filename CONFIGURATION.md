@@ -471,6 +471,36 @@ for the new holiday. An area in a holiday scene that a holiday change lit
 moves to the new holiday's ambient scene, and turns off when the mode
 becomes `none`. A scene a person chose is left alone.
 
+#### Moody ambience
+
+With `input_select.ambient_scene` at `moody` and a holiday on, ambience
+lights the holiday's moody scene, such as `christmas_moody`, in place of
+its ambient scene. An area without that scene stays off, even one with
+`ambient`. With no holiday on, `moody` behaves as `ambient`.
+
+- Off or a timer's fade with ambience on goes to `christmas_moody`. Off in
+  `ambient`, `christmas_ambient` or `christmas_moody` turns the area off,
+  whoever lit it.
+- The zone boolean or the area's ambience switch turning on lights
+  `christmas_moody` in an off area, and turning off turns off a
+  `christmas_moody` that ambience lit.
+- A change to `input_select.holiday_mode` lights an off area's moody scene
+  for the new holiday. A moody scene that ambience or a holiday change lit
+  moves to the new holiday's, or turns off where the area has none. With
+  the holiday at `none`, ambience shows `ambient`.
+- Changing `input_select.ambient_scene` moves every scene ambience or a
+  holiday change lit to the new mode's scene, or turns it off where the
+  area has none. Off areas and scenes a person picked stay as they are.
+- A `christmas_moody` that a holiday change lit stays on when the zone
+  turns off, as a `christmas_ambient` lit that way does.
+
+A `christmas_moody` that ambience or a holiday change lit behaves like
+`christmas_ambient`. It is not occupied, motion steps up to `christmas`
+when `switch.<area>_motion_override_ambient` is on, and a leader passes it
+to followers as ambience. One a person picked, from a remote, the select or
+`scene.turn_on`, behaves like any other lit scene, as before. The select's
+`source` attribute shows which: `ambience` or `holiday` for the first.
+
 Validation rejects `<holiday>_ambient` in an area without `<holiday>`. The
 scene gets the holiday's icon. A `christmas_ambient` that lists `animations`
 gets its own select, `select.area_lighting_christmas_ambient_animation`.

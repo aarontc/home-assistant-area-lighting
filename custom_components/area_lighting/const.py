@@ -23,8 +23,23 @@ def holiday_ambient_scene(holiday: str) -> str:
 
 
 HOLIDAY_AMBIENT_SCENES = frozenset(holiday_ambient_scene(h) for h in HOLIDAY_SCENES)
-# Every scene ambience can light: ambient and both roles of each holiday.
-AMBIENCE_SCENES = frozenset({SCENE_AMBIENT}) | HOLIDAY_SCENES | HOLIDAY_AMBIENT_SCENES
+
+
+def holiday_moody_scene(holiday: str) -> str:
+    """The slug of a holiday's moody scene, such as christmas_moody."""
+    return f"{holiday}_moody"
+
+
+# Ambient-like only when ambience or a holiday change lit them; a person's
+# pick is an ordinary scene.
+HOLIDAY_MOODY_SCENES = frozenset(holiday_moody_scene(h) for h in HOLIDAY_SCENES)
+# The sources that make a moody scene ambient-like.
+MOODY_AMBIENT_SOURCES = frozenset({"ambience", "holiday"})
+# Every scene ambience can light: ambient, both roles of each holiday and its
+# moody scene.
+AMBIENCE_SCENES = (
+    frozenset({SCENE_AMBIENT}) | HOLIDAY_SCENES | HOLIDAY_AMBIENT_SCENES | HOLIDAY_MOODY_SCENES
+)
 AMBIENT_SCENES = frozenset({SCENE_AMBIENT})
 OFF_SCENES = frozenset({SCENE_OFF, SCENE_OFF_INTERNAL})
 
@@ -124,6 +139,9 @@ SCENE_DRIFT_ISSUE_ID = "scene_drift_unhealable"
 # Holiday mode entity
 HOLIDAY_MODE_ENTITY = "input_select.holiday_mode"
 HOLIDAY_MODE_NONE = "none"
+AMBIENT_SCENE_ENTITY = "input_select.ambient_scene"
+AMBIENT_SCENE_MODE_HOLIDAY = "holiday"
+AMBIENT_SCENE_MODE_MOODY = "moody"
 
 # Ambient zone entities
 AMBIENT_ZONE_ENTITY_PREFIX = "input_boolean.lighting_"

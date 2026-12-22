@@ -10,9 +10,12 @@ from .const import (
     DEFAULT_CIRCADIAN_MIN_COLORTEMP,
     DEFAULT_CIRCADIAN_TRANSITION_SECONDS,
     HOLIDAY_AMBIENT_SCENES,
+    HOLIDAY_MOODY_SCENES,
     HOLIDAY_SCENES,
+    MOODY_AMBIENT_SOURCES,
     SCENE_AMBIENT,
     holiday_ambient_scene,
+    holiday_moody_scene,
 )
 
 
@@ -271,6 +274,20 @@ class AreaConfig:
         slugs = self.scene_slugs
         unsplit = {h for h in HOLIDAY_SCENES if holiday_ambient_scene(h) not in slugs}
         return frozenset({SCENE_AMBIENT} | (HOLIDAY_AMBIENT_SCENES & slugs) | unsplit)
+
+    def is_ambient_like(self, slug: str, source: str) -> bool:
+        """Whether a scene lit by *source* plays the ambient role here.
+
+        A moody scene does only when ambience or a holiday change lit it.
+        """
+        return slug in self.ambient_like_slugs or (
+            slug in HOLIDAY_MOODY_SCENES and source in MOODY_AMBIENT_SOURCES
+        )
+
+    def holiday_moody_slug(self, holiday: str) -> str | None:
+        """The area's moody scene for a holiday, or None if it has none."""
+        slug = holiday_moody_scene(holiday)
+        return slug if slug in self.scene_slugs else None
 
     def holiday_ambient_slug(self, holiday: str) -> str:
         """The scene that plays a holiday's ambient role in this area."""

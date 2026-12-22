@@ -9,6 +9,15 @@ readable companion that highlights user-facing changes.
 
 ### Added
 
+- **Moody ambience.** `input_select.ambient_scene` takes a third option,
+  `moody`. With a holiday on, ambience then lights `<holiday>_moody`, such
+  as `christmas_moody`, in areas that define it and leaves the rest off: on
+  off, at a timer's fade, when a zone turns on and when the holiday changes.
+  A moody scene that ambience or a holiday change lit counts as ambient, so
+  motion steps up from it and off turns it off, and one ambience lit turns
+  off with its zone. One a person picked behaves as before. Changing `input_select.ambient_scene` now moves
+  the scenes ambience or a holiday change lit to the new mode's scene.
+
 - **Scenes that keep the occupancy timer off.** A scene with
   `occupancy_timeout: false` stays on in an empty room until something
   turns it off. Entering it cancels a running occupancy timer, and while

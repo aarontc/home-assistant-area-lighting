@@ -33,6 +33,7 @@ from .animation import (
 )
 from .area_state import ActivationSource
 from .const import (
+    AMBIENT_SCENE_ENTITY,
     DOMAIN,
     HOLIDAY_MODE_ENTITY,
     MANUAL_DETECTION_GRACE_SECONDS,
@@ -92,7 +93,7 @@ def _build_bootstrap_yaml(missing: set[str], zones: set[str]) -> str:
         input_select_lines.append(
             "  ambient_scene:\n"
             "    name: Ambient Scene\n"
-            "    options: [ambient, holiday]\n"
+            "    options: [ambient, holiday, moody]\n"
             "    initial: ambient"
         )
 
@@ -374,6 +375,15 @@ async def async_setup_event_handlers(hass: HomeAssistant, config: AreaLightingCo
             hass,
             [HOLIDAY_MODE_ENTITY],
             _make_holiday_handler(hass, config),
+        )
+    )
+
+    # ── Ambient scene mode listener ─────────────────────────────────────
+    unsubs.append(
+        async_track_state_change_event(
+            hass,
+            [AMBIENT_SCENE_ENTITY],
+            _make_ambient_scene_handler(hass, config),
         )
     )
 
@@ -918,6 +928,32 @@ def _make_ambient_zone_handler(hass: HomeAssistant, config: AreaLightingConfig):
                 hass.async_create_task(ctrl.handle_ambient_enabled())
             elif new_state.state == STATE_OFF and old_state.state != STATE_OFF:
                 hass.async_create_task(ctrl.handle_ambient_disabled())
+
+    return _handler
+
+
+# ── Ambient scene mode handling ────────────────────────────────────────
+
+
+def _make_ambient_scene_handler(hass: HomeAssistant, config: AreaLightingConfig):
+    @callback
+    def _handler(event: Event) -> None:
+        new_state = event.data.get("new_state")
+        old_state = event.data.get("old_state")
+        # A restore at startup or an input_select.reload is not a change.
+        if not new_state or not old_state or new_state.state == old_state.state:
+            return
+        invalid = (STATE_UNKNOWN, STATE_UNAVAILABLE)
+        if old_state.state in invalid or new_state.state in invalid:
+            return
+        _LOGGER.debug("ambient_scene %s→%s", old_state.state, new_state.state)
+        controllers = _controllers(hass)
+        for area in config.enabled_areas:
+            if not area.event_handlers:
+                continue
+            ctrl = controllers.get(area.id)
+            if ctrl:
+                hass.async_create_task(ctrl.handle_ambient_scene_changed())
 
     return _handler
 

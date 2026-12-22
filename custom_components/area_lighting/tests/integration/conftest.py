@@ -78,7 +78,7 @@ async def helper_entities(hass: HomeAssistant) -> None:
                 },
                 "ambient_scene": {
                     "name": "Ambient Scene",
-                    "options": ["ambient", "holiday"],
+                    "options": ["ambient", "holiday", "moody"],
                     "initial": "ambient",
                 },
             }
