@@ -197,6 +197,160 @@ async def test_switching_to_moody_turns_off_an_area_without_one(
 
 
 @pytest.mark.integration
+async def test_leaving_moody_lights_an_area_it_left_off(
+    hass: HomeAssistant, helper_entities, network_room_config
+) -> None:
+    ctrl = await _setup(hass, network_room_config)
+    await _moody_ambience(hass, ctrl)
+    assert ctrl._state.is_off
+
+    await _select(hass, "input_select.ambient_scene", "holiday")
+    _owned_by_ambience(ctrl, "christmas")
+    await _select(hass, "input_select.ambient_scene", "moody")
+    assert ctrl._state.is_off
+    await _select(hass, "input_select.ambient_scene", "ambient")
+    _owned_by_ambience(ctrl, "ambient")
+
+
+@pytest.mark.integration
+async def test_a_mode_change_leaves_an_off_area_dark_without_ambience(
+    hass: HomeAssistant, helper_entities, network_room_config
+) -> None:
+    ctrl = await _setup(hass, network_room_config)
+    await _moody_ambience(hass, ctrl)
+    ctrl.ambience_enabled = False
+    await _select(hass, "input_select.ambient_scene", "holiday")
+    assert ctrl._state.is_off
+
+    ctrl.ambience_enabled = True
+    hass.states.async_set(ZONE, "off")
+    await hass.async_block_till_done()
+    await _select(hass, "input_select.ambient_scene", "ambient")
+    assert ctrl._state.is_off
+
+
+@pytest.mark.integration
+async def test_a_mode_change_leaves_an_area_someone_turned_off_dark(
+    hass: HomeAssistant, helper_entities, network_room_config
+) -> None:
+    ctrl = await _setup(hass, _moody(network_room_config))
+    await _moody_ambience(hass, ctrl)
+    await ctrl.lighting_off(ActivationSource.REMOTE)
+    assert ctrl._state.is_off
+
+    await _select(hass, "input_select.ambient_scene", "holiday")
+    assert ctrl._state.is_off
+    await _select(hass, "input_select.ambient_scene", "ambient")
+    assert ctrl._state.is_off
+
+
+def _block_scene(ctrl, slug: str) -> asyncio.Event:
+    """Hold the light commands for *slug* until the returned event is set."""
+    real_apply = ctrl._apply_scene_data
+    release = asyncio.Event()
+
+    async def slow_apply(applied, transition):
+        if applied == slug:
+            await release.wait()
+        await real_apply(applied, transition)
+
+    ctrl._apply_scene_data = slow_apply
+    return release
+
+
+@pytest.mark.integration
+async def test_flipping_back_to_moody_mid_change_leaves_an_area_without_one_off(
+    hass: HomeAssistant, helper_entities, network_room_config
+) -> None:
+    ctrl = await _setup(hass, network_room_config)
+    await _moody_ambience(hass, ctrl)
+    release = _block_scene(ctrl, "christmas")
+
+    hass.states.async_set("input_select.ambient_scene", "holiday")
+    await asyncio.sleep(0)
+    hass.states.async_set("input_select.ambient_scene", "moody")
+    await asyncio.sleep(0)
+    release.set()
+    await hass.async_block_till_done()
+    assert ctrl._state.is_off
+
+
+@pytest.mark.integration
+async def test_flipping_back_to_moody_mid_change_keeps_the_moody_scene(
+    hass: HomeAssistant, helper_entities, network_room_config
+) -> None:
+    ctrl = await _setup(hass, _moody(network_room_config))
+    await _moody_ambience(hass, ctrl)
+    release = _block_scene(ctrl, "christmas_ambient")
+
+    hass.states.async_set("input_select.ambient_scene", "holiday")
+    await asyncio.sleep(0)
+    hass.states.async_set("input_select.ambient_scene", "moody")
+    await asyncio.sleep(0)
+    release.set()
+    await hass.async_block_till_done()
+    _owned_by_ambience(ctrl)
+
+
+@pytest.mark.integration
+async def test_flipping_back_mid_turn_off_lights_the_ambient_scene_again(
+    hass: HomeAssistant, helper_entities, network_room_config
+) -> None:
+    ctrl = await _setup(hass, network_room_config)
+    await _moody_ambience(hass, ctrl)
+    await _select(hass, "input_select.ambient_scene", "ambient")
+    _owned_by_ambience(ctrl, "ambient")
+
+    real_off = ctrl._turn_off_all_lights
+    release = asyncio.Event()
+
+    async def slow_off(transition=None):
+        await release.wait()
+        await real_off(transition)
+
+    ctrl._turn_off_all_lights = slow_off
+    hass.states.async_set("input_select.ambient_scene", "moody")
+    await asyncio.sleep(0)
+    hass.states.async_set("input_select.ambient_scene", "ambient")
+    await asyncio.sleep(0)
+    release.set()
+    await hass.async_block_till_done()
+    _owned_by_ambience(ctrl, "ambient")
+
+
+@pytest.mark.integration
+async def test_a_mode_change_does_not_retry_over_a_persons_newer_scene(
+    hass: HomeAssistant, helper_entities, network_room_config
+) -> None:
+    ctrl = await _setup(hass, _moody(network_room_config))
+    await _moody_ambience(hass, ctrl)
+
+    real_apply = ctrl._apply_scene_data
+    gates = {"christmas_ambient": asyncio.Event(), "christmas": asyncio.Event()}
+    applied: list[str] = []
+
+    async def slow_apply(slug, transition):
+        applied.append(slug)
+        if slug in gates:
+            await gates[slug].wait()
+        await real_apply(slug, transition)
+
+    ctrl._apply_scene_data = slow_apply
+    hass.states.async_set("input_select.ambient_scene", "holiday")
+    await asyncio.sleep(0)
+    person = hass.async_create_task(ctrl._activate_scene("christmas", ActivationSource.REMOTE))
+    await asyncio.sleep(0)
+    gates["christmas_ambient"].set()
+    await asyncio.sleep(0.01)
+    gates["christmas"].set()
+    await person
+    await hass.async_block_till_done()
+    assert applied.count("christmas_ambient") == 1
+    assert ctrl._state.scene_slug == "christmas"
+    assert ctrl._state.source == ActivationSource.REMOTE
+
+
+@pytest.mark.integration
 async def test_holiday_change_in_moody_mode_lights_moody_and_none_turns_it_off(
     hass: HomeAssistant, helper_entities, network_room_config
 ) -> None:

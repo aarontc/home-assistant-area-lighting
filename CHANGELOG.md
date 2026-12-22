@@ -82,6 +82,14 @@ readable companion that highlights user-facing changes.
 
 ### Fixed
 
+- **Leaving moody ambience lights the areas it left dark.** Changing
+  `input_select.ambient_scene` while a zone is on now lights the new mode's
+  scene in an off area the old mode left dark. Before, switching from
+  `moody` to `holiday` left areas without a moody scene off until their
+  next off or the next time the zone turned on. An area someone turned off
+  stays off. A second change made while the lights were still applying the
+  first no longer leaves the area in the first change's scene.
+
 - **Restarts no longer latch `manual`.** Lights that report while Home
   Assistant starts had no scene targets to match until startup finished, so
   a light that came on more than 4 seconds after the integration loaded

@@ -964,8 +964,9 @@ class AreaLightingController:
     def _get_ambient_scene_mode(self) -> str:
         return self._get_state(AMBIENT_SCENE_ENTITY)
 
-    def _moody_target(self) -> str | None:
-        """Where ambience goes while input_select.ambient_scene is moody.
+    def _moody_target(self, mode: str | None = None) -> str | None:
+        """Where ambience goes while input_select.ambient_scene, or *mode*,
+        is moody.
 
         The area's moody scene for the holiday, or off_internal when it has
         none. None when the mode is not moody or no holiday is on, so the
@@ -973,23 +974,22 @@ class AreaLightingController:
         an area without the holiday's scene still stays off rather than
         falling back to ambient.
         """
-        if self._get_ambient_scene_mode() != AMBIENT_SCENE_MODE_MOODY:
+        if (mode or self._get_ambient_scene_mode()) != AMBIENT_SCENE_MODE_MOODY:
             return None
         holiday = self._get_state(HOLIDAY_MODE_ENTITY)
         if holiday not in HOLIDAY_SCENES:
             return None
         return self.area.holiday_moody_slug(holiday) or SCENE_OFF_INTERNAL
 
-    def _ambience_target(self) -> str | None:
-        """The scene ambience lights in this area now, or None for none."""
-        moody = self._moody_target()
+    def _ambience_target(self, mode: str | None = None) -> str | None:
+        """The scene ambience lights in this area now, or under ambient
+        scene *mode*, or None for none."""
+        mode = mode or self._get_ambient_scene_mode()
+        moody = self._moody_target(mode)
         if moody is not None:
             return None if moody == SCENE_OFF_INTERNAL else moody
         holiday = self._get_holiday_mode()
-        if (
-            self._get_ambient_scene_mode() == AMBIENT_SCENE_MODE_HOLIDAY
-            and holiday != HOLIDAY_MODE_NONE
-        ):
+        if mode == AMBIENT_SCENE_MODE_HOLIDAY and holiday != HOLIDAY_MODE_NONE:
             return self.area.holiday_ambient_slug(holiday)
         if self.area.has_ambient_scene:
             return "ambient"
@@ -3816,24 +3816,53 @@ class AreaLightingController:
         if target is not None:
             await self._activate_scene(target, ActivationSource.AMBIENCE)
 
-    async def handle_ambient_scene_changed(self) -> None:
-        """input_select.ambient_scene changed: move a scene ambience or a
-        holiday change lit to the new mode's scene, or off when the mode has
-        none here. Leaves alone an off area and a scene someone picked."""
+    async def handle_ambient_scene_changed(self, old_mode: str | None = None) -> None:
+        """input_select.ambient_scene changed from *old_mode*: move a scene
+        ambience or a holiday change lit to the new mode's scene, or off when
+        the mode has none here. An off area that *old_mode* left dark lights
+        the new mode's scene while its ambience is on. Leaves alone a scene
+        someone picked and an area someone turned off."""
         _LOGGER.debug(
             "Area %s: handle_ambient_scene_changed current_scene=%s source=%s",
             self.area.id,
             self._state.scene_slug,
             self._state.source.value,
         )
-        source = self._state.source
+        # A mode change while the lights were applying read the state from
+        # before the move, so settle again on the mode as it is now. Stop
+        # once nothing moves or a newer activation claims the area; each
+        # further pass needs the mode to have changed again meanwhile.
+        mode = old_mode
+        while True:
+            move = self._ambient_scene_move(mode)
+            if move is None:
+                return
+            mode = self._get_ambient_scene_mode()
+            seq = self._activation_seq
+            await self._move_automatic_scene(*move)
+            if self._activation_seq != seq + 1:
+                return
+
+    def _ambient_scene_move(
+        self, old_mode: str | None
+    ) -> tuple[str | None, ActivationSource] | None:
+        """Where a change of ambient scene mode from *old_mode* moves this
+        area, as (target, source), or None to leave it."""
         if self._state.was_ambient_activated:
+            return self._ambience_target(), self._state.source
+        if self._holiday_owned:
+            return self._holiday_target(self._get_state(HOLIDAY_MODE_ENTITY)), self._state.source
+        if (
+            old_mode is not None
+            and self._state.is_off
+            and self._ambience_enabled
+            and self._is_ambient_zone_enabled()
+            and self._ambience_target(old_mode) is None
+        ):
             target = self._ambience_target()
-        elif self._holiday_owned:
-            target = self._holiday_target(self._get_state(HOLIDAY_MODE_ENTITY))
-        else:
-            return
-        await self._move_automatic_scene(target, source)
+            if target is not None:
+                return target, ActivationSource.AMBIENCE
+        return None
 
     async def _move_automatic_scene(self, target: str | None, source: ActivationSource) -> None:
         """Move a scene ambience or a holiday change lit to *target*, or off

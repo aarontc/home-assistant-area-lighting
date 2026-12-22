@@ -490,7 +490,10 @@ its ambient scene. An area without that scene stays off, even one with
   the holiday at `none`, ambience shows `ambient`.
 - Changing `input_select.ambient_scene` moves every scene ambience or a
   holiday change lit to the new mode's scene, or turns it off where the
-  area has none. Off areas and scenes a person picked stay as they are.
+  area has none. An off area that the old mode left dark, such as one
+  without `christmas_moody` when leaving `moody`, lights the new mode's
+  scene while its ambience is on. An area someone turned off, and scenes a
+  person picked, stay as they are.
 - A `christmas_moody` that a holiday change lit stays on when the zone
   turns off, as a `christmas_ambient` lit that way does.
 

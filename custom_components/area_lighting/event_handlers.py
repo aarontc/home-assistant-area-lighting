@@ -953,7 +953,7 @@ def _make_ambient_scene_handler(hass: HomeAssistant, config: AreaLightingConfig)
                 continue
             ctrl = controllers.get(area.id)
             if ctrl:
-                hass.async_create_task(ctrl.handle_ambient_scene_changed())
+                hass.async_create_task(ctrl.handle_ambient_scene_changed(old_state.state))
 
     return _handler
 
